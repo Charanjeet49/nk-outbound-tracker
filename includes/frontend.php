@@ -202,6 +202,10 @@ function nkot_common( $d ) {
 	}
 	$type = nkot_str( $d, 'type', 16 );
 	$ref  = strtolower( nkot_str( $d, 'ref', 120 ) );
+	$lp   = nkot_str( $d, 'lp', 300 );
+	if ( ! preg_match( '#^/[A-Za-z0-9/_\-.%~+]*$#', $lp ) ) {
+		$lp = '';
+	}
 	$grp  = nkot_str( $d, 'group', 80 );
 	return array(
 		'path'    => $path,
@@ -214,6 +218,11 @@ function nkot_common( $d ) {
 		'ref'     => $ref,
 		'channel' => nkot_channel( $ref ),
 		'visitor' => preg_replace( '/[^a-f0-9]/', '', nkot_str( $d, 'vid', 32 ) ),
+		'sid'     => substr( preg_replace( '/[^a-f0-9]/', '', nkot_str( $d, 'sid', 32 ) ), 0, 16 ),
+		'landing' => $lp,
+		'pages'   => isset( $d['pages'] ) ? min( 999, absint( $d['pages'] ) ) : 0,
+		'secs'    => isset( $d['secs'] ) ? min( 86400, absint( $d['secs'] ) ) : 0,
+		'lang'    => preg_replace( '/[^A-Za-z\-]/', '', nkot_str( $d, 'lang', 10 ) ),
 	);
 }
 
@@ -286,6 +295,12 @@ function nkot_rest_click( $req ) {
 			'os'           => $c['os'],
 			'entry_ref'    => $c['ref'],
 			'channel'      => $c['channel'],
+			'sid'          => $c['sid'],
+			'landing_path' => $c['landing'],
+			'session_pages' => $c['pages'],
+			'secs_to_click' => $c['secs'],
+			'lang'         => $c['lang'],
+			'dest_path'    => mb_substr( (string) wp_parse_url( $url, PHP_URL_PATH ), 0, 190 ),
 		)
 	);
 	return nkot_ok();
@@ -309,6 +324,7 @@ function nkot_rest_view( $req ) {
 	if ( ! nkot_throttle( 'v|' . $hash . '|' . $c['visitor'], 300 ) || ! nkot_throttle( 'vi|' . $hash, 6000 ) ) {
 		return nkot_ok();
 	}
-	nkot_count_view( mb_substr( $c['path'], 0, 190 ), $c['title'], $c['group'], $c['channel'], $c['device'] );
+	$d = nkot_payload( $req );
+	nkot_count_view( mb_substr( $c['path'], 0, 190 ), $c['title'], $c['group'], $c['channel'], $c['device'], ! empty( $d['isnew'] ) );
 	return nkot_ok();
 }

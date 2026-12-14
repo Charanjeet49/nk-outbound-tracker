@@ -28,3 +28,13 @@
 .nkot-lead{font-size:16px;line-height:1.6;max-width:900px}
 .nkot-mini{grid-template-columns:repeat(3,1fr)}.nkot-mini b{font-size:20px}
 @media print{#adminmenumain,#wpadminbar,#wpfooter,.nav-tab-wrapper,.nkot-range,.nkot-noprint,.nkot-h1{display:none!important}#wpcontent{margin-left:0!important;padding:0!important}.nkot-report{border:0}}
+
+.nkot-insights{margin:0;padding-left:18px;line-height:1.7}.nkot-insights li{margin:2px 0}
+.nkot-link{max-width:520px;vertical-align:middle}
+body.nkot-public{background:#f0f0f1;margin:0;padding:24px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:#1d2327;font-size:14px}
+.nkot-publicwrap{max-width:1200px;margin:0 auto}
+.nkot-public .button{display:inline-block;padding:6px 12px;border:1px solid #2271b1;border-radius:3px;color:#2271b1;background:#f6f7f7;text-decoration:none;cursor:pointer;font-size:13px}
+.nkot-public .button-primary{background:#2271b1;color:#fff}
+.nkot-public table.widefat{width:100%;border-collapse:collapse;border:1px solid #dcdcde}
+.nkot-public table.widefat th,.nkot-public table.widefat td{padding:8px 10px;text-align:left;border-bottom:1px solid #f0f0f1}
+.nkot-public table.widefat.striped tbody tr:nth-child(odd){background:#f6f7f7}

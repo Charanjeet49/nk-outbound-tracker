@@ -62,19 +62,21 @@ function nkot_insert_click( $row ) {
  * @param string $group Page group.
  * @param string $chan  Channel.
  * @param string $dev   Device.
+ * @param bool   $is_new True when this page view starts a new visit.
  */
-function nkot_count_view( $path, $title, $group, $chan, $dev ) {
+function nkot_count_view( $path, $title, $group, $chan, $dev, $is_new = false ) {
 	global $wpdb;
 	$wpdb->query(
 		$wpdb->prepare(
-			'INSERT INTO %i (day,page_path,page_title,page_group,channel,device,views) VALUES (%s,%s,%s,%s,%s,%s,1) ON DUPLICATE KEY UPDATE views=views+1, page_title=VALUES(page_title), page_group=VALUES(page_group)',
+			'INSERT INTO %i (day,page_path,page_title,page_group,channel,device,views,sessions) VALUES (%s,%s,%s,%s,%s,%s,1,%d) ON DUPLICATE KEY UPDATE views=views+1, sessions=sessions+VALUES(sessions), page_title=VALUES(page_title), page_group=VALUES(page_group)',
 			nkot_table( 'views' ),
 			current_time( 'Y-m-d' ),
 			$path,
 			$title,
 			$group,
 			$chan,
-			$dev
+			$dev,
+			$is_new ? 1 : 0
 		)
 	);
 	nkot_cache_reset();
@@ -115,22 +117,34 @@ function nkot_q_totals( $from, $to ) {
 		array( $from, $to ),
 		function () use ( $from, $to ) {
 			global $wpdb;
-			$row   = $wpdb->get_row(
+			$row  = $wpdb->get_row(
 				$wpdb->prepare(
-					"SELECT COUNT(*) clicks, COUNT(DISTINCT NULLIF(visitor,'')) visitors, SUM(link_kind='cta') ctas, SUM(channel='organic') organic FROM %i WHERE day BETWEEN %s AND %s",
+					"SELECT COUNT(*) clicks, COUNT(DISTINCT NULLIF(visitor,'')) visitors, SUM(link_kind='cta') ctas, SUM(channel='organic') organic, COUNT(DISTINCT NULLIF(sid,'')) conv, AVG(NULLIF(session_pages,0)) avg_pages, AVG(IF(sid<>'',secs_to_click,NULL)) avg_secs FROM %i WHERE day BETWEEN %s AND %s",
 					nkot_table( 'clicks' ),
 					$from,
 					$to
 				),
 				ARRAY_A
 			);
-			$views = (int) $wpdb->get_var(
-				$wpdb->prepare( 'SELECT COALESCE(SUM(views),0) FROM %i WHERE day BETWEEN %s AND %s', nkot_table( 'views' ), $from, $to )
+			$v    = $wpdb->get_row(
+				$wpdb->prepare( 'SELECT COALESCE(SUM(views),0) views, COALESCE(SUM(sessions),0) sessions FROM %i WHERE day BETWEEN %s AND %s', nkot_table( 'views' ), $from, $to ),
+				ARRAY_A
 			);
-			$row   = array_map( 'intval', $row ? $row : array( 'clicks' => 0, 'visitors' => 0, 'ctas' => 0, 'organic' => 0 ) );
-			$row['views'] = $views;
-			$row['ctr']   = $views > 0 ? round( $row['clicks'] / $views * 100, 2 ) : 0;
-			return $row;
+			$row  = $row ? $row : array();
+			$out  = array(
+				'clicks'    => (int) ( isset( $row['clicks'] ) ? $row['clicks'] : 0 ),
+				'visitors'  => (int) ( isset( $row['visitors'] ) ? $row['visitors'] : 0 ),
+				'ctas'      => (int) ( isset( $row['ctas'] ) ? $row['ctas'] : 0 ),
+				'organic'   => (int) ( isset( $row['organic'] ) ? $row['organic'] : 0 ),
+				'conv'      => (int) ( isset( $row['conv'] ) ? $row['conv'] : 0 ),
+				'avg_pages' => round( (float) ( isset( $row['avg_pages'] ) ? $row['avg_pages'] : 0 ), 1 ),
+				'avg_secs'  => (int) round( (float) ( isset( $row['avg_secs'] ) ? $row['avg_secs'] : 0 ) ),
+				'views'     => (int) ( $v ? $v['views'] : 0 ),
+				'sessions'  => (int) ( $v ? $v['sessions'] : 0 ),
+			);
+			$out['ctr']       = $out['views'] > 0 ? round( $out['clicks'] / $out['views'] * 100, 2 ) : 0;
+			$out['conv_rate'] = $out['sessions'] > 0 ? min( 100, round( $out['conv'] / $out['sessions'] * 100, 2 ) ) : 0;
+			return $out;
 		}
 	);
 }
@@ -149,11 +163,11 @@ function nkot_daily( $from, $to ) {
 		function () use ( $from, $to ) {
 			global $wpdb;
 			$cl  = $wpdb->get_results(
-				$wpdb->prepare( 'SELECT day, COUNT(*) n FROM %i WHERE day BETWEEN %s AND %s GROUP BY day', nkot_table( 'clicks' ), $from, $to ),
+				$wpdb->prepare( "SELECT day, COUNT(*) n, SUM(channel='organic') o FROM %i WHERE day BETWEEN %s AND %s GROUP BY day", nkot_table( 'clicks' ), $from, $to ),
 				OBJECT_K
 			);
 			$vw  = $wpdb->get_results(
-				$wpdb->prepare( 'SELECT day, SUM(views) n FROM %i WHERE day BETWEEN %s AND %s GROUP BY day', nkot_table( 'views' ), $from, $to ),
+				$wpdb->prepare( 'SELECT day, SUM(views) n, SUM(sessions) s FROM %i WHERE day BETWEEN %s AND %s GROUP BY day', nkot_table( 'views' ), $from, $to ),
 				OBJECT_K
 			);
 			$out = array();
@@ -162,7 +176,9 @@ function nkot_daily( $from, $to ) {
 				$out[] = array(
 					'd' => $d,
 					'c' => isset( $cl[ $d ] ) ? (int) $cl[ $d ]->n : 0,
+					'o' => isset( $cl[ $d ] ) ? (int) $cl[ $d ]->o : 0,
 					'v' => isset( $vw[ $d ] ) ? (int) $vw[ $d ]->n : 0,
+					's' => isset( $vw[ $d ] ) ? (int) $vw[ $d ]->s : 0,
 				);
 			}
 			return $out;
@@ -173,14 +189,14 @@ function nkot_daily( $from, $to ) {
 /**
  * Clicks grouped by one column.
  *
- * @param string $col   channel|entry_ref|device|browser|os.
+ * @param string $col   channel|entry_ref|device|browser|os|lang|dest_path.
  * @param string $from  Start date.
  * @param string $to    End date.
  * @param int    $limit Row limit.
  * @return array
  */
 function nkot_groupby_clicks( $col, $from, $to, $limit = 12 ) {
-	if ( ! in_array( $col, array( 'channel', 'entry_ref', 'device', 'browser', 'os' ), true ) ) {
+	if ( ! in_array( $col, array( 'channel', 'entry_ref', 'device', 'browser', 'os', 'lang', 'dest_path' ), true ) ) {
 		return array();
 	}
 	return nkot_cached(
@@ -504,6 +520,178 @@ function nkot_log_rows( $from, $to, $search, $limit, $offset ) {
 }
 
 /**
+ * Landing pages: visits that started on a page and the visits from it that clicked through.
+ *
+ * @param string $from    Start date.
+ * @param string $to      End date.
+ * @param bool   $organic Only visits that came from a search engine.
+ * @param int    $limit   Row limit.
+ * @return array
+ */
+function nkot_q_landing( $from, $to, $organic = true, $limit = 25 ) {
+	return nkot_cached(
+		'landing',
+		array( $from, $to, $organic, $limit ),
+		function () use ( $from, $to, $organic, $limit ) {
+			global $wpdb;
+			if ( $organic ) {
+				$cl = $wpdb->get_results(
+					$wpdb->prepare(
+						"SELECT landing_path k, MAX(page_title) t, COUNT(*) clicks, COUNT(DISTINCT NULLIF(sid,'')) conv FROM %i WHERE day BETWEEN %s AND %s AND landing_path<>'' AND channel='organic' GROUP BY landing_path",
+						nkot_table( 'clicks' ),
+						$from,
+						$to
+					),
+					OBJECT_K
+				);
+				$vw = $wpdb->get_results(
+					$wpdb->prepare(
+						"SELECT page_path k, MAX(page_title) t, SUM(sessions) ent FROM %i WHERE day BETWEEN %s AND %s AND channel='organic' GROUP BY page_path HAVING ent>0",
+						nkot_table( 'views' ),
+						$from,
+						$to
+					),
+					OBJECT_K
+				);
+			} else {
+				$cl = $wpdb->get_results(
+					$wpdb->prepare(
+						"SELECT landing_path k, MAX(page_title) t, COUNT(*) clicks, COUNT(DISTINCT NULLIF(sid,'')) conv FROM %i WHERE day BETWEEN %s AND %s AND landing_path<>'' GROUP BY landing_path",
+						nkot_table( 'clicks' ),
+						$from,
+						$to
+					),
+					OBJECT_K
+				);
+				$vw = $wpdb->get_results(
+					$wpdb->prepare(
+						'SELECT page_path k, MAX(page_title) t, SUM(sessions) ent FROM %i WHERE day BETWEEN %s AND %s GROUP BY page_path HAVING ent>0',
+						nkot_table( 'views' ),
+						$from,
+						$to
+					),
+					OBJECT_K
+				);
+			}
+			$rows = array();
+			foreach ( array_unique( array_merge( array_keys( $cl ), array_keys( $vw ) ) ) as $k ) {
+				$ent   = isset( $vw[ $k ] ) ? (int) $vw[ $k ]->ent : 0;
+				$conv  = isset( $cl[ $k ] ) ? (int) $cl[ $k ]->conv : 0;
+				$title = isset( $vw[ $k ] ) && $vw[ $k ]->t ? $vw[ $k ]->t : ( isset( $cl[ $k ] ) ? $cl[ $k ]->t : '' );
+				$rows[] = array(
+					'k'       => $title ? $title : $k,
+					'path'    => $k,
+					'ent'     => $ent,
+					'conv'    => $conv,
+					'clicks'  => isset( $cl[ $k ] ) ? (int) $cl[ $k ]->clicks : 0,
+					'rate'    => $ent > 0 ? min( 100, round( $conv / $ent * 100, 2 ) ) : 0,
+				);
+			}
+			usort(
+				$rows,
+				function ( $a, $b ) {
+					return array( $b['conv'], $b['ent'] ) <=> array( $a['conv'], $a['ent'] );
+				}
+			);
+			return array_slice( $rows, 0, $limit );
+		}
+	);
+}
+
+/**
+ * Organic clicks per search engine.
+ *
+ * @param string $from Start date.
+ * @param string $to   End date.
+ * @return array
+ */
+function nkot_q_engines( $from, $to ) {
+	return nkot_cached(
+		'engines',
+		array( $from, $to ),
+		function () use ( $from, $to ) {
+			global $wpdb;
+			$res = $wpdb->get_results(
+				$wpdb->prepare(
+					"SELECT entry_ref k, COUNT(*) clicks, COUNT(DISTINCT NULLIF(sid,'')) conv FROM %i WHERE day BETWEEN %s AND %s AND channel='organic' GROUP BY entry_ref",
+					nkot_table( 'clicks' ),
+					$from,
+					$to
+				),
+				ARRAY_A
+			);
+			$agg = array();
+			foreach ( $res as $r ) {
+				$e = nkot_engine( $r['k'] );
+				if ( ! isset( $agg[ $e ] ) ) {
+					$agg[ $e ] = array( 'k' => $e, 'clicks' => 0, 'conv' => 0 );
+				}
+				$agg[ $e ]['clicks'] += (int) $r['clicks'];
+				$agg[ $e ]['conv']   += (int) $r['conv'];
+			}
+			$agg = array_values( $agg );
+			usort(
+				$agg,
+				function ( $a, $b ) {
+					return $b['clicks'] <=> $a['clicks'];
+				}
+			);
+			return $agg;
+		}
+	);
+}
+
+/**
+ * Per channel: visits, page views, clicking visits, rate.
+ *
+ * @param string $from Start date.
+ * @param string $to   End date.
+ * @return array
+ */
+function nkot_q_channels( $from, $to ) {
+	return nkot_cached(
+		'chperf',
+		array( $from, $to ),
+		function () use ( $from, $to ) {
+			global $wpdb;
+			$cl   = $wpdb->get_results(
+				$wpdb->prepare(
+					"SELECT channel k, COUNT(*) clicks, COUNT(DISTINCT NULLIF(sid,'')) conv FROM %i WHERE day BETWEEN %s AND %s GROUP BY channel",
+					nkot_table( 'clicks' ),
+					$from,
+					$to
+				),
+				OBJECT_K
+			);
+			$vw   = $wpdb->get_results(
+				$wpdb->prepare( 'SELECT channel k, SUM(views) views, SUM(sessions) ses FROM %i WHERE day BETWEEN %s AND %s GROUP BY channel', nkot_table( 'views' ), $from, $to ),
+				OBJECT_K
+			);
+			$rows = array();
+			foreach ( array_unique( array_merge( array_keys( $cl ), array_keys( $vw ) ) ) as $k ) {
+				$ses    = isset( $vw[ $k ] ) ? (int) $vw[ $k ]->ses : 0;
+				$conv   = isset( $cl[ $k ] ) ? (int) $cl[ $k ]->conv : 0;
+				$rows[] = array(
+					'k'      => $k,
+					'ses'    => $ses,
+					'views'  => isset( $vw[ $k ] ) ? (int) $vw[ $k ]->views : 0,
+					'clicks' => isset( $cl[ $k ] ) ? (int) $cl[ $k ]->clicks : 0,
+					'conv'   => $conv,
+					'rate'   => $ses > 0 ? min( 100, round( $conv / $ses * 100, 2 ) ) : 0,
+				);
+			}
+			usort(
+				$rows,
+				function ( $a, $b ) {
+					return array( $b['ses'], $b['clicks'] ) <=> array( $a['ses'], $a['clicks'] );
+				}
+			);
+			return $rows;
+		}
+	);
+}
+
+/**
  * Rows for the CSV export.
  *
  * @param string $from Start date.
@@ -514,7 +702,7 @@ function nkot_export_rows( $from, $to ) {
 	global $wpdb;
 	return $wpdb->get_results(
 		$wpdb->prepare(
-			'SELECT clicked_at, page_path, page_title, page_group, link_text, link_kind, dest_url, utm_source, utm_medium, utm_campaign, utm_content, utm_term, channel, entry_ref, device, browser, os, visitor FROM %i WHERE day BETWEEN %s AND %s ORDER BY id',
+			'SELECT clicked_at, page_path, page_title, page_group, link_text, link_kind, dest_url, utm_source, utm_medium, utm_campaign, utm_content, utm_term, channel, entry_ref, device, browser, os, visitor, landing_path, session_pages, secs_to_click, lang, dest_path FROM %i WHERE day BETWEEN %s AND %s ORDER BY id',
 			nkot_table( 'clicks' ),
 			$from,
 			$to

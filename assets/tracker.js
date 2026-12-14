@@ -1,4 +1,4 @@
-/*! NK Outbound Tracker 1.1.1 | GPL-2.0-or-later */
+/*! NK Outbound Tracker 1.2.0 | GPL-2.0-or-later */
 (function () {
 	'use strict';
 	var C = window.NKOT;
@@ -40,8 +40,19 @@
 		}
 	} catch (e) { ref = ref || '(direct)'; }
 
+	// One visit = one browser tab session. Used for landing page, pages per visit and time to click.
+	var S = { sid: '', t: Date.now(), n: 1, lp: C.path, isNew: false };
+	try {
+		var raw = sessionStorage.getItem('nkot_s');
+		var o = raw ? JSON.parse(raw) : null;
+		if (o && o.sid && o.t) { S = { sid: o.sid, t: o.t, n: (o.n || 0) + 1, lp: o.lp || C.path, isNew: false }; }
+		else { S = { sid: rnd(), t: Date.now(), n: 1, lp: C.path, isNew: true }; }
+		sessionStorage.setItem('nkot_s', JSON.stringify({ sid: S.sid, t: S.t, n: S.n, lp: S.lp }));
+	} catch (e) { /* storage blocked: visits are not tracked */ }
+
 	function send(ep, data) {
 		data.vid = vid; data.ref = ref; data.path = C.path; data.pid = C.pid; data.title = C.title; data.type = C.type; data.group = C.group;
+		data.sid = S.sid; data.lp = S.lp; data.pages = S.n; data.secs = Math.max(0, Math.round((Date.now() - S.t) / 1000)); data.lang = (navigator.language || '').slice(0, 10);
 		var body = JSON.stringify(data), url = C.rest + ep;
 		try {
 			if (navigator.sendBeacon && navigator.sendBeacon(url, new Blob([body], { type: 'text/plain' }))) { return; }
@@ -108,7 +119,7 @@
 
 	function init() {
 		scan();
-		if (C.views) { send('v', {}); }
+		if (C.views) { send('v', { isnew: S.isNew ? 1 : 0 }); }
 		if (window.MutationObserver) {
 			var t;
 			new MutationObserver(function () { clearTimeout(t); t = setTimeout(scan, 300); }).observe(document.body, { childList: true, subtree: true });

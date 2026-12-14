@@ -6,6 +6,8 @@ WordPress plugin that proves how many visitors your website sends to another sit
 - Automatic UTM tags on links to the hosts you choose
 - CTA detection (CSS selectors or `data-nkot-cta`)
 - Click and page view tracking, CTR, channel detection (organic, social, direct, referral, paid, email)
+- Visits, landing page attribution, visit conversion, SEO impact tab with search landing pages and search engines
+- Auto-written key findings, private client report link, weekly/monthly email reports
 - Dashboard: KPI cards with previous-period comparison, daily chart, top pages, page groups, buttons, destinations, UTM campaigns, devices, browsers, hour and weekday charts
 - Click log with search, CSV export, printable client report
 - Server-side link rewrite rules (send every CTA to a chosen landing page)

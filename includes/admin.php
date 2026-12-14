@@ -116,65 +116,33 @@ function nkot_sanitize( $in ) {
 	}
 	$o['group_rules'] = implode( "\n", $groups );
 
+	$o['report_title']  = sanitize_text_field( isset( $in['report_title'] ) ? $in['report_title'] : '' );
+	$o['report_client'] = sanitize_text_field( isset( $in['report_client'] ) ? $in['report_client'] : '' );
+	$o['report_by']     = sanitize_text_field( isset( $in['report_by'] ) ? $in['report_by'] : '' );
+
+	$old                = get_option( 'nkot_settings', array() );
+	$token              = is_array( $old ) && ! empty( $old['report_token'] ) ? (string) $old['report_token'] : '';
+	$o['public_report'] = empty( $in['public_report'] ) ? 0 : 1;
+	if ( ( $o['public_report'] && '' === $token ) || ! empty( $in['regen_token'] ) ) {
+		$token = wp_generate_password( 32, false, false );
+	}
+	$o['report_token'] = $token;
+
+	$mails = array();
+	foreach ( preg_split( '/[\s,;]+/', isset( $in['email_to'] ) ? (string) $in['email_to'] : '', -1, PREG_SPLIT_NO_EMPTY ) as $m ) {
+		$m = sanitize_email( $m );
+		if ( $m && is_email( $m ) ) {
+			$mails[] = $m;
+		}
+	}
+	$o['email_to']   = implode( ', ', array_slice( array_unique( $mails ), 0, 5 ) );
+	$o['email_freq'] = isset( $in['email_freq'] ) && in_array( $in['email_freq'], array( 'off', 'weekly', 'monthly' ), true ) ? $in['email_freq'] : 'off';
+
 	$o['retention_days'] = max( 30, min( 1825, isset( $in['retention_days'] ) ? absint( $in['retention_days'] ) : 365 ) );
 	foreach ( array( 'auto_utm', 'exclude_admins', 'respect_dnt', 'require_consent', 'track_views', 'delete_on_uninstall' ) as $k ) {
 		$o[ $k ] = empty( $in[ $k ] ) ? 0 : 1;
 	}
 	return $o;
-}
-
-/**
- * Read a read-only filter value from the query string. These values only choose
- * what to display (dates, tab, search text) and change nothing, so no nonce is needed.
- *
- * @param string $key     Query variable.
- * @param string $default Fallback.
- * @return string
- */
-function nkot_get( $key, $default = '' ) {
-	// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only display filter.
-	return isset( $_GET[ $key ] ) ? sanitize_text_field( wp_unslash( $_GET[ $key ] ) ) : $default;
-}
-
-/**
- * HTML allowed in dashboard output.
- *
- * @return array
- */
-function nkot_allowed_html() {
-	$c = array( 'class' => true, 'title' => true, 'style' => true );
-	return array(
-		'div'      => $c,
-		'span'     => $c,
-		'i'        => $c,
-		'b'        => $c,
-		'p'        => $c,
-		'h3'       => $c,
-		'small'    => $c,
-		'code'     => $c,
-		'table'    => $c,
-		'thead'    => $c,
-		'tbody'    => $c,
-		'tr'       => $c,
-		'th'       => $c,
-		'td'       => $c,
-		'a'        => array( 'href' => true, 'class' => true ),
-		'svg'      => array( 'class' => true, 'viewbox' => true, 'role' => true, 'aria-label' => true ),
-		'line'     => array( 'x1' => true, 'x2' => true, 'y1' => true, 'y2' => true, 'class' => true ),
-		'text'     => array( 'x' => true, 'y' => true, 'text-anchor' => true, 'class' => true ),
-		'rect'     => array( 'x' => true, 'y' => true, 'width' => true, 'height' => true, 'rx' => true, 'class' => true ),
-		'polyline' => array( 'points' => true, 'class' => true ),
-		'title'    => array(),
-	);
-}
-
-/**
- * Print dashboard HTML after filtering it.
- *
- * @param string $html Markup built by this plugin.
- */
-function nkot_out( $html ) {
-	echo wp_kses( $html, nkot_allowed_html() );
 }
 
 /* ---------- date range ---------- */
@@ -199,128 +167,7 @@ function nkot_range() {
 		$to   = $today;
 		$r    = 'today' === $r ? 'today' : (string) $n;
 	}
-	$days = (int) round( ( strtotime( $to ) - strtotime( $from ) ) / DAY_IN_SECONDS ) + 1;
-	$pt   = gmdate( 'Y-m-d', strtotime( "$from -1 day" ) );
-	$pf   = gmdate( 'Y-m-d', strtotime( "$pt -" . ( $days - 1 ) . ' days' ) );
-	return array( 'r' => $r, 'from' => $from, 'to' => $to, 'days' => $days, 'pf' => $pf, 'pt' => $pt );
-}
-
-/**
- * Change versus the previous period.
- *
- * @param float $now  Current value.
- * @param float $prev Previous value.
- * @return string
- */
-function nkot_delta( $now, $prev ) {
-	if ( $prev <= 0 ) {
-		return $now > 0
-			? '<span class="nkot-up">' . esc_html__( 'new', 'nk-outbound-tracker' ) . '</span>'
-			: '<span class="nkot-flat">0%</span>';
-	}
-	$p   = (int) round( ( $now - $prev ) / $prev * 100 );
-	$cls = $p > 0 ? 'nkot-up' : ( $p < 0 ? 'nkot-down' : 'nkot-flat' );
-	return '<span class="' . esc_attr( $cls ) . '">' . esc_html( ( $p > 0 ? '+' : '' ) . $p . '%' ) . '</span>';
-}
-
-/**
- * KPI card.
- *
- * @param string $label Label.
- * @param string $val   Value.
- * @param string $delta Delta markup.
- * @param string $sub   Small text.
- * @return string
- */
-function nkot_card( $label, $val, $delta = '', $sub = '' ) {
-	return '<div class="nkot-card"><span class="nkot-lbl">' . esc_html( $label ) . '</span><b>' . esc_html( $val ) . '</b><span class="nkot-sub">' . $delta . ( $sub ? ' ' . esc_html( $sub ) : '' ) . '</span></div>';
-}
-
-/* ---------- charts ---------- */
-
-/**
- * Daily clicks (bars) and page views (line) as inline SVG.
- *
- * @param array $rows Rows from nkot_daily().
- * @return string
- */
-function nkot_chart( $rows ) {
-	$n = count( $rows );
-	if ( ! $n ) {
-		return '';
-	}
-	$W  = 920;
-	$H  = 270;
-	$L  = 44;
-	$R  = 44;
-	$T  = 16;
-	$B  = 34;
-	$mc = max( 1, max( array_column( $rows, 'c' ) ) );
-	$mv = max( 1, max( array_column( $rows, 'v' ) ) );
-	$iw = $W - $L - $R;
-	$ih = $H - $T - $B;
-	$bw = max( 2, $iw / $n * 0.62 );
-	$s  = '<svg class="nkot-chart" viewBox="0 0 ' . (int) $W . ' ' . (int) $H . '" role="img" aria-label="' . esc_attr__( 'Daily clicks and page views', 'nk-outbound-tracker' ) . '">';
-	for ( $i = 0; $i <= 4; $i++ ) {
-		$y  = $T + $ih - $ih * $i / 4;
-		$s .= '<line x1="' . (int) $L . '" x2="' . (int) ( $W - $R ) . '" y1="' . esc_attr( round( $y, 1 ) ) . '" y2="' . esc_attr( round( $y, 1 ) ) . '" class="g"/>';
-		$s .= '<text x="' . (int) ( $L - 6 ) . '" y="' . esc_attr( round( $y + 4, 1 ) ) . '" text-anchor="end" class="a">' . esc_html( round( $mc * $i / 4 ) ) . '</text>';
-		$s .= '<text x="' . (int) ( $W - $R + 6 ) . '" y="' . esc_attr( round( $y + 4, 1 ) ) . '" class="a2">' . esc_html( round( $mv * $i / 4 ) ) . '</text>';
-	}
-	$pts = array();
-	foreach ( $rows as $i => $r ) {
-		$x    = $L + $iw * ( $i + 0.5 ) / $n;
-		$h    = $ih * $r['c'] / $mc;
-		/* translators: 1: date, 2: number of clicks, 3: number of page views */
-		$tip  = sprintf( __( '%1$s: %2$d clicks, %3$d views', 'nk-outbound-tracker' ), $r['d'], $r['c'], $r['v'] );
-		$s   .= '<rect x="' . esc_attr( round( $x - $bw / 2, 1 ) ) . '" y="' . esc_attr( round( $T + $ih - $h, 1 ) ) . '" width="' . esc_attr( round( $bw, 1 ) ) . '" height="' . esc_attr( round( $h, 1 ) ) . '" rx="2" class="bar"><title>' . esc_html( $tip ) . '</title></rect>';
-		$pts[] = round( $x, 1 ) . ',' . round( $T + $ih - $ih * $r['v'] / $mv, 1 );
-		if ( $n <= 14 || 0 === $i % (int) ceil( $n / 8 ) ) {
-			$s .= '<text x="' . esc_attr( round( $x, 1 ) ) . '" y="' . (int) ( $H - 12 ) . '" text-anchor="middle" class="a">' . esc_html( gmdate( 'd M', strtotime( $r['d'] ) ) ) . '</text>';
-		}
-	}
-	$s .= '<polyline points="' . esc_attr( implode( ' ', $pts ) ) . '" class="ln"/></svg>';
-	$s .= '<p class="nkot-legend"><i class="b"></i> ' . esc_html__( 'Clicks (left axis)', 'nk-outbound-tracker' ) . ' <i class="l"></i> ' . esc_html__( 'Page views (right axis)', 'nk-outbound-tracker' ) . '</p>';
-	return $s;
-}
-
-/**
- * Table box.
- *
- * @param string $title Box title.
- * @param array  $rows  Rows.
- * @param array  $cols  Columns: array( label, key, type ) where type is text|int|pct.
- * @param string $hint  Optional hint.
- * @return string
- */
-function nkot_html_table( $title, $rows, $cols, $hint = '' ) {
-	$s = '<div class="nkot-box"><h3>' . esc_html( $title ) . '</h3>' . ( $hint ? '<p class="nkot-hint">' . esc_html( $hint ) . '</p>' : '' );
-	if ( ! $rows ) {
-		return $s . '<p class="nkot-empty">' . esc_html__( 'No data yet for this period.', 'nk-outbound-tracker' ) . '</p></div>';
-	}
-	$s .= '<table class="widefat striped"><thead><tr>';
-	foreach ( $cols as $c ) {
-		$s .= '<th>' . esc_html( $c[0] ) . '</th>';
-	}
-	$s .= '</tr></thead><tbody>';
-	foreach ( $rows as $r ) {
-		$s .= '<tr>';
-		foreach ( $cols as $i => $c ) {
-			$val  = isset( $r[ $c[1] ] ) ? $r[ $c[1] ] : '';
-			$type = isset( $c[2] ) ? $c[2] : 'text';
-			if ( 0 === $i ) {
-				$s .= '<td class="nkot-name">' . esc_html( '' === $val ? __( '(none)', 'nk-outbound-tracker' ) : $val ) . '</td>';
-			} elseif ( 'int' === $type ) {
-				$s .= '<td>' . esc_html( number_format_i18n( (float) $val ) ) . '</td>';
-			} elseif ( 'pct' === $type ) {
-				$s .= '<td>' . esc_html( number_format_i18n( (float) $val, 2 ) ) . '</td>';
-			} else {
-				$s .= '<td>' . esc_html( $val ) . '</td>';
-			}
-		}
-		$s .= '</tr>';
-	}
-	return $s . '</tbody></table></div>';
+	return nkot_make_range( $from, $to, $r );
 }
 
 /* ---------- pages ---------- */
@@ -334,6 +181,7 @@ function nkot_page() {
 	}
 	$tabs = array(
 		'overview' => __( 'Overview', 'nk-outbound-tracker' ),
+		'seo'      => __( 'SEO impact', 'nk-outbound-tracker' ),
 		'pages'    => __( 'Pages and buttons', 'nk-outbound-tracker' ),
 		'sources'  => __( 'Sources and devices', 'nk-outbound-tracker' ),
 		'log'      => __( 'Click log', 'nk-outbound-tracker' ),
@@ -392,48 +240,75 @@ function nkot_range_bar( $tab, $rg ) {
  * @param array $rg Range.
  */
 function nkot_tab_overview( $rg ) {
-	$t   = nkot_q_totals( $rg['from'], $rg['to'] );
-	$p   = nkot_q_totals( $rg['pf'], $rg['pt'] );
-	$vs  = __( 'vs previous period', 'nk-outbound-tracker' );
-	$org = $t['clicks'] ? sprintf( /* translators: %d: percent */ __( '%d%% of clicks', 'nk-outbound-tracker' ), round( $t['organic'] / $t['clicks'] * 100 ) ) : '';
-	$h   = '<div class="nkot-cards">';
-	$h  .= nkot_card( __( 'Outbound clicks', 'nk-outbound-tracker' ), number_format_i18n( $t['clicks'] ), nkot_delta( $t['clicks'], $p['clicks'] ), $vs );
-	$h  .= nkot_card( __( 'Unique visitors sent', 'nk-outbound-tracker' ), number_format_i18n( $t['visitors'] ), nkot_delta( $t['visitors'], $p['visitors'] ) );
-	$h  .= nkot_card( __( 'Click-through rate', 'nk-outbound-tracker' ), $t['ctr'] . '%', nkot_delta( $t['ctr'], $p['ctr'] ), __( 'clicks per page view', 'nk-outbound-tracker' ) );
-	$h  .= nkot_card( __( 'Page views', 'nk-outbound-tracker' ), number_format_i18n( $t['views'] ), nkot_delta( $t['views'], $p['views'] ) );
-	$h  .= nkot_card( __( 'From organic search', 'nk-outbound-tracker' ), number_format_i18n( $t['organic'] ), nkot_delta( $t['organic'], $p['organic'] ), $org );
-	$h  .= nkot_card( __( 'CTA button clicks', 'nk-outbound-tracker' ), number_format_i18n( $t['ctas'] ), nkot_delta( $t['ctas'], $p['ctas'] ) );
-	$h  .= '</div><div class="nkot-box"><h3>' . esc_html__( 'Clicks and page views per day', 'nk-outbound-tracker' ) . '</h3>' . nkot_chart( nkot_daily( $rg['from'], $rg['to'] ) ) . '</div>';
+	$t = nkot_q_totals( $rg['from'], $rg['to'] );
+	$p = nkot_q_totals( $rg['pf'], $rg['pt'] );
+	$h = '<div class="nkot-box"><h3>' . esc_html__( 'Key findings', 'nk-outbound-tracker' ) . '</h3><ul class="nkot-insights">';
+	foreach ( nkot_insights( $rg ) as $line ) {
+		$h .= '<li>' . esc_html( $line ) . '</li>';
+	}
+	$h .= '</ul></div>' . nkot_kpi_cards( $t, $p );
+	$h .= '<div class="nkot-box"><h3>' . esc_html__( 'Clicks and page views per day', 'nk-outbound-tracker' ) . '</h3>' . nkot_chart( nkot_daily( $rg['from'], $rg['to'] ) ) . '</div>';
 
-	$cols = array(
+	$cols       = array(
 		array( __( 'Page', 'nk-outbound-tracker' ), 'k', 'text' ),
 		array( __( 'Views', 'nk-outbound-tracker' ), 'views', 'int' ),
 		array( __( 'Clicks', 'nk-outbound-tracker' ), 'clicks', 'int' ),
 		array( __( 'CTR %', 'nk-outbound-tracker' ), 'ctr', 'pct' ),
 	);
-	$gcol = $cols;
+	$gcol       = $cols;
 	$gcol[0][0] = __( 'Group', 'nk-outbound-tracker' );
 	$h .= '<div class="nkot-grid">';
 	$h .= nkot_html_table( __( 'Top pages sending visitors', 'nk-outbound-tracker' ), nkot_joined( 'page_path', $rg['from'], $rg['to'], 10 ), $cols );
 	$h .= nkot_html_table( __( 'Page groups', 'nk-outbound-tracker' ), nkot_joined( 'page_group', $rg['from'], $rg['to'], 10 ), $gcol, __( 'Sections of the site, so you can see which part works best.', 'nk-outbound-tracker' ) );
 	$h .= '</div>';
 
-	$tp  = nkot_time_patterns( $rg['from'], $rg['to'] );
-	$hm  = max( 1, max( $tp['hours'] ) );
-	$wm  = max( 1, max( $tp['days'] ) );
-	$h  .= '<div class="nkot-grid"><div class="nkot-box"><h3>' . esc_html__( 'Clicks by hour of day', 'nk-outbound-tracker' ) . '</h3><div class="nkot-hours">';
+	$tp = nkot_time_patterns( $rg['from'], $rg['to'] );
+	$hm = max( 1, max( $tp['hours'] ) );
+	$wm = max( 1, max( $tp['days'] ) );
+	$h .= '<div class="nkot-grid"><div class="nkot-box"><h3>' . esc_html__( 'Clicks by hour of day', 'nk-outbound-tracker' ) . '</h3><div class="nkot-hours">';
 	foreach ( $tp['hours'] as $i => $n ) {
 		/* translators: 1: hour, 2: number of clicks */
 		$tip = sprintf( __( '%1$02d:00 = %2$d clicks', 'nk-outbound-tracker' ), $i, $n );
 		$h  .= '<div title="' . esc_attr( $tip ) . '"><i style="height:' . (int) round( $n / $hm * 100 ) . '%"></i><span>' . (int) $i . '</span></div>';
 	}
-	$h .= '</div></div><div class="nkot-box"><h3>' . esc_html__( 'Clicks by weekday', 'nk-outbound-tracker' ) . '</h3>';
+	$h    .= '</div></div><div class="nkot-box"><h3>' . esc_html__( 'Clicks by weekday', 'nk-outbound-tracker' ) . '</h3>';
 	$names = array( 1 => __( 'Sun', 'nk-outbound-tracker' ), 2 => __( 'Mon', 'nk-outbound-tracker' ), 3 => __( 'Tue', 'nk-outbound-tracker' ), 4 => __( 'Wed', 'nk-outbound-tracker' ), 5 => __( 'Thu', 'nk-outbound-tracker' ), 6 => __( 'Fri', 'nk-outbound-tracker' ), 7 => __( 'Sat', 'nk-outbound-tracker' ) );
 	foreach ( $names as $k => $name ) {
 		$v  = $tp['days'][ $k ];
 		$h .= '<div class="nkot-row"><span>' . esc_html( $name ) . '</span><div class="nkot-bar"><i style="width:' . (int) round( $v / $wm * 100 ) . '%"></i></div><b>' . (int) $v . '</b></div>';
 	}
 	$h .= '</div></div>';
+	nkot_out( $h );
+}
+
+/**
+ * SEO impact tab: what search traffic does for the app.
+ *
+ * @param array $rg Range.
+ */
+function nkot_tab_seo( $rg ) {
+	$f     = $rg['from'];
+	$t     = $rg['to'];
+	$daily = nkot_daily( $f, $t );
+	$h     = '<div class="nkot-box"><h3>' . esc_html__( 'Search traffic per day', 'nk-outbound-tracker' ) . '</h3>' . nkot_chart( $daily, 'o', 'v', __( 'Clicks from search (left axis)', 'nk-outbound-tracker' ), __( 'Page views (right axis)', 'nk-outbound-tracker' ) ) . '</div>';
+	$h    .= '<div class="nkot-grid">';
+	$h    .= nkot_html_table( __( 'Search landing pages that send people to the app', 'nk-outbound-tracker' ), nkot_q_landing( $f, $t, true, 25 ), nkot_landing_cols(), __( 'Visits that started on this page from a search engine, and how many of those visits clicked through. Search engines do not share the search words, so keywords come from Search Console.', 'nk-outbound-tracker' ) );
+	$h    .= nkot_html_table( __( 'Search engines', 'nk-outbound-tracker' ), nkot_q_engines( $f, $t ), array( array( __( 'Engine', 'nk-outbound-tracker' ), 'k', 'text' ), array( __( 'Clicks', 'nk-outbound-tracker' ), 'clicks', 'int' ), array( __( 'Visits that clicked', 'nk-outbound-tracker' ), 'conv', 'int' ) ) );
+	$h    .= '</div><div class="nkot-grid">';
+	$h    .= nkot_html_table( __( 'All landing pages (every source)', 'nk-outbound-tracker' ), nkot_q_landing( $f, $t, false, 25 ), nkot_landing_cols() );
+	$h    .= nkot_html_table(
+		__( 'Traffic sources', 'nk-outbound-tracker' ),
+		nkot_q_channels( $f, $t ),
+		array(
+			array( __( 'Channel', 'nk-outbound-tracker' ), 'k', 'text' ),
+			array( __( 'Visits', 'nk-outbound-tracker' ), 'ses', 'int' ),
+			array( __( 'Page views', 'nk-outbound-tracker' ), 'views', 'int' ),
+			array( __( 'Clicks', 'nk-outbound-tracker' ), 'clicks', 'int' ),
+			array( __( 'Visits that clicked', 'nk-outbound-tracker' ), 'conv', 'int' ),
+			array( __( 'Rate %', 'nk-outbound-tracker' ), 'rate', 'pct' ),
+		)
+	);
+	$h    .= '</div>';
 	nkot_out( $h );
 }
 
@@ -521,6 +396,9 @@ function nkot_tab_sources( $rg ) {
 	$h  .= nkot_html_table( __( 'Browsers', 'nk-outbound-tracker' ), nkot_groupby_clicks( 'browser', $f, $t ), $ck( __( 'Browser', 'nk-outbound-tracker' ) ) );
 	$h  .= nkot_html_table( __( 'Operating systems', 'nk-outbound-tracker' ), nkot_groupby_clicks( 'os', $f, $t ), $ck( __( 'OS', 'nk-outbound-tracker' ) ) );
 	$h  .= '</div><div class="nkot-grid">';
+	$h  .= nkot_html_table( __( 'Browser language', 'nk-outbound-tracker' ), nkot_groupby_clicks( 'lang', $f, $t ), $ck( __( 'Language', 'nk-outbound-tracker' ) ) );
+	$h  .= nkot_html_table( __( 'Where the clicks land in the app', 'nk-outbound-tracker' ), nkot_groupby_clicks( 'dest_path', $f, $t, 12 ), $ck( __( 'App page', 'nk-outbound-tracker' ) ) );
+	$h  .= '</div><div class="nkot-grid">';
 	$h  .= nkot_html_table( __( 'Page views by channel', 'nk-outbound-tracker' ), nkot_groupby_views( 'channel', $f, $t ), $vk( __( 'Channel', 'nk-outbound-tracker' ) ) );
 	$h  .= nkot_html_table( __( 'Page views by device', 'nk-outbound-tracker' ), nkot_groupby_views( 'device', $f, $t ), $vk( __( 'Device', 'nk-outbound-tracker' ) ) );
 	$h  .= '</div>';
@@ -568,41 +446,16 @@ function nkot_tab_log( $rg ) {
  * @param array $rg Range.
  */
 function nkot_tab_report( $rg ) {
-	$t     = nkot_q_totals( $rg['from'], $rg['to'] );
-	$p     = nkot_q_totals( $rg['pf'], $rg['pt'] );
-	$site  = (string) wp_parse_url( home_url(), PHP_URL_HOST );
-	$hosts = nkot_hosts();
-	$dest  = $hosts ? $hosts[0] : __( 'the destination', 'nk-outbound-tracker' );
-	$cols  = array(
-		array( __( 'Page', 'nk-outbound-tracker' ), 'k', 'text' ),
-		array( __( 'Views', 'nk-outbound-tracker' ), 'views', 'int' ),
-		array( __( 'Clicks', 'nk-outbound-tracker' ), 'clicks', 'int' ),
-		array( __( 'CTR %', 'nk-outbound-tracker' ), 'ctr', 'pct' ),
-	);
-	$gcols    = $cols;
-	$gcols[0][0] = __( 'Section', 'nk-outbound-tracker' );
-
-	echo '<div class="nkot-report"><p class="nkot-noprint"><button type="button" class="button button-primary" data-nkot-print="1">' . esc_html__( 'Print or save as PDF', 'nk-outbound-tracker' ) . '</button></p>';
-	/* translators: 1: this site, 2: destination host */
-	echo '<h2>' . esc_html( sprintf( __( 'Traffic sent from %1$s to %2$s', 'nk-outbound-tracker' ), $site, $dest ) ) . '</h2>';
-	/* translators: 1: start date, 2: end date, 3: number of days */
-	echo '<p class="nkot-period">' . esc_html( sprintf( __( '%1$s to %2$s (%3$d days)', 'nk-outbound-tracker' ), date_i18n( 'j M Y', strtotime( $rg['from'] ) ), date_i18n( 'j M Y', strtotime( $rg['to'] ) ), $rg['days'] ) ) . '</p>';
-
-	/* translators: 1: number of visitors, 2: destination host, 3: number of clicks */
-	$lead = sprintf( esc_html__( '%1$s clicked through to %2$s in this period, in %3$s.', 'nk-outbound-tracker' ), '<b>' . esc_html( sprintf( _n( '%s visitor', '%s visitors', $t['visitors'], 'nk-outbound-tracker' ), number_format_i18n( $t['visitors'] ) ) ) . '</b>', esc_html( $dest ), '<b>' . esc_html( sprintf( _n( '%s click', '%s clicks', $t['clicks'], 'nk-outbound-tracker' ), number_format_i18n( $t['clicks'] ) ) ) . '</b>' );
-	if ( $t['clicks'] ) {
-		/* translators: 1: number of clicks from search, 2: percent */
-		$lead .= ' ' . sprintf( esc_html__( '%1$s of these clicks (%2$d%%) came from visitors who found the website through a search engine.', 'nk-outbound-tracker' ), '<b>' . esc_html( number_format_i18n( $t['organic'] ) ) . '</b>', (int) round( $t['organic'] / $t['clicks'] * 100 ) );
+	echo '<div class="nkot-report"><p class="nkot-noprint"><button type="button" class="button button-primary" data-nkot-print="1">' . esc_html__( 'Print or save as PDF', 'nk-outbound-tracker' ) . '</button>';
+	$link = nkot_public_url( 30 );
+	if ( $link ) {
+		echo ' <input type="text" readonly class="large-text nkot-link" value="' . esc_attr( $link ) . '" data-nkot-select="1">';
 	} else {
-		$lead .= ' ' . esc_html__( 'No clicks have been recorded yet.', 'nk-outbound-tracker' );
+		echo ' <span class="description">' . esc_html__( 'Tip: turn on the private report link in Settings to share this report with your client without a login.', 'nk-outbound-tracker' ) . '</span>';
 	}
-	$h  = '<p class="nkot-lead">' . $lead . '</p>';
-	$h .= '<div class="nkot-cards">' . nkot_card( __( 'Outbound clicks', 'nk-outbound-tracker' ), number_format_i18n( $t['clicks'] ), nkot_delta( $t['clicks'], $p['clicks'] ), __( 'vs previous period', 'nk-outbound-tracker' ) ) . nkot_card( __( 'Unique visitors', 'nk-outbound-tracker' ), number_format_i18n( $t['visitors'] ), nkot_delta( $t['visitors'], $p['visitors'] ) ) . nkot_card( __( 'Website page views', 'nk-outbound-tracker' ), number_format_i18n( $t['views'] ), nkot_delta( $t['views'], $p['views'] ) ) . nkot_card( __( 'Click-through rate', 'nk-outbound-tracker' ), $t['ctr'] . '%' ) . '</div>';
-	$h .= '<div class="nkot-box"><h3>' . esc_html__( 'Daily trend', 'nk-outbound-tracker' ) . '</h3>' . nkot_chart( nkot_daily( $rg['from'], $rg['to'] ) ) . '</div>';
-	$h .= '<div class="nkot-grid">' . nkot_html_table( __( 'Best pages', 'nk-outbound-tracker' ), nkot_joined( 'page_path', $rg['from'], $rg['to'], 5 ), $cols ) . nkot_html_table( __( 'Best sections', 'nk-outbound-tracker' ), nkot_joined( 'page_group', $rg['from'], $rg['to'], 5 ), $gcols ) . '</div>';
-	/* translators: 1: destination host, 2: utm_source value */
-	$h .= '<p class="nkot-hint">' . esc_html( sprintf( __( 'How this is measured: every click on a link to %1$s is counted once and tagged with UTM parameters (utm_source=%2$s), so the same visits can be matched in the analytics of %1$s. Bots are excluded and visitors are identified only by a random ID.', 'nk-outbound-tracker' ), $dest, nkot_opt( 'utm_source' ) ) ) . '</p></div>';
-	nkot_out( $h );
+	echo '</p>';
+	nkot_out( nkot_report_body( $rg ) );
+	echo '</div>';
 }
 
 /**
@@ -641,7 +494,14 @@ function nkot_tab_settings() {
 		nkot_purge_all();
 		echo '<div class="notice notice-success"><p>' . esc_html__( 'All tracking data deleted.', 'nk-outbound-tracker' ) . '</p></div>';
 	}
-	$o = nkot_opt();
+	if ( isset( $_POST['nkot_test_mail'] ) && check_admin_referer( 'nkot_test_mail' ) ) {
+		$to_ = nkot_report_recipients();
+		$td  = current_time( 'Y-m-d' );
+		$ok_ = $to_ && nkot_send_report( nkot_make_range( gmdate( 'Y-m-d', strtotime( "$td -6 days" ) ), $td, '7' ), $to_ );
+		echo '<div class="notice ' . ( $ok_ ? 'notice-success' : 'notice-error' ) . '"><p>' . esc_html( $ok_ ? __( 'Test report sent.', 'nk-outbound-tracker' ) : __( 'Could not send. Add at least one valid email address, save, and try again.', 'nk-outbound-tracker' ) ) . '</p></div>';
+	}
+	$o                = nkot_opt();
+	$o['regen_token'] = 0;
 	settings_errors( 'nkot_settings' );
 	echo '<form method="post" action="options.php" class="nkot-set">';
 	settings_fields( 'nkot_group' );
@@ -655,6 +515,22 @@ function nkot_tab_settings() {
 	echo '</table><h2>' . esc_html__( 'Link rewrite', 'nk-outbound-tracker' ) . '</h2><table class="form-table" role="presentation">';
 	nkot_field( $o, 'rewrite_rules', __( 'Rewrite rules', 'nk-outbound-tracker' ), __( 'One rule per line: <code>exact old URL|new URL</code>. Used to send every button to a better landing page. Applied on the server before the page is cached.', 'nk-outbound-tracker' ), 'textarea' );
 	nkot_field( $o, 'group_rules', __( 'Page group rules', 'nk-outbound-tracker' ), __( 'Optional. One per line: <code>regex|Label</code>, matched on the path without slashes at the ends. Example: <code>^tools/rahu-kaal-|Rahu Kaal pages</code>. Without rules, groups are made from the first folder and first two words of the page slug.', 'nk-outbound-tracker' ), 'textarea' );
+	echo '</table><h2>' . esc_html__( 'Client report', 'nk-outbound-tracker' ) . '</h2><table class="form-table" role="presentation">';
+	nkot_field( $o, 'report_title', __( 'Report title', 'nk-outbound-tracker' ), __( 'Shown at the top of the report, for example <code>SEO traffic report</code>.', 'nk-outbound-tracker' ) );
+	nkot_field( $o, 'report_client', __( 'Client name', 'nk-outbound-tracker' ) );
+	nkot_field( $o, 'report_by', __( 'Prepared by', 'nk-outbound-tracker' ), __( 'Your name or agency.', 'nk-outbound-tracker' ) );
+	nkot_field( $o, 'public_report', __( 'Private report link', 'nk-outbound-tracker' ), __( 'Anyone with the secret link can open a live read-only report without logging in. The page is not indexed by search engines.', 'nk-outbound-tracker' ), 'check' );
+	if ( $o['public_report'] && $o['report_token'] ) {
+		echo '<tr><th scope="row">' . esc_html__( 'Your link', 'nk-outbound-tracker' ) . '</th><td><input type="text" readonly class="large-text code" value="' . esc_attr( nkot_public_url( 30 ) ) . '" data-nkot-select="1"></td></tr>';
+	}
+	nkot_field( $o, 'regen_token', __( 'Make a new link', 'nk-outbound-tracker' ), __( 'Tick and save to create a new secret link. The old link stops working.', 'nk-outbound-tracker' ), 'check' );
+	echo '</table><h2>' . esc_html__( 'Email reports', 'nk-outbound-tracker' ) . '</h2><table class="form-table" role="presentation">';
+	nkot_field( $o, 'email_to', __( 'Send to', 'nk-outbound-tracker' ), __( 'Up to five email addresses, separated by commas. Weekly reports go out on Monday, monthly reports on the 1st.', 'nk-outbound-tracker' ) );
+	echo '<tr><th scope="row"><label for="nkot-email_freq">' . esc_html__( 'How often', 'nk-outbound-tracker' ) . '</label></th><td><select id="nkot-email_freq" name="nkot_settings[email_freq]">';
+	foreach ( array( 'off' => __( 'Off', 'nk-outbound-tracker' ), 'weekly' => __( 'Weekly', 'nk-outbound-tracker' ), 'monthly' => __( 'Monthly', 'nk-outbound-tracker' ) ) as $fk => $fl ) {
+		echo '<option value="' . esc_attr( $fk ) . '"' . selected( $o['email_freq'], $fk, false ) . '>' . esc_html( $fl ) . '</option>';
+	}
+	echo '</select></td></tr>';
 	echo '</table><h2>' . esc_html__( 'Privacy and data', 'nk-outbound-tracker' ) . '</h2><table class="form-table" role="presentation">';
 	nkot_field( $o, 'require_consent', __( 'Wait for visitor consent', 'nk-outbound-tracker' ), __( 'Nothing is stored and no cookie is set until your cookie banner runs <code>document.dispatchEvent(new Event("nkot:consent"))</code> or sets <code>window.NKOT_CONSENT = true</code>.', 'nk-outbound-tracker' ), 'check' );
 	nkot_field( $o, 'track_views', __( 'Count page views', 'nk-outbound-tracker' ), __( 'Needed to calculate the click-through rate. Stores only counts, no personal data.', 'nk-outbound-tracker' ), 'check' );
@@ -673,6 +549,9 @@ function nkot_tab_settings() {
 	echo '<form method="post" data-nkot-confirm="' . esc_attr__( 'Delete all tracking data? This cannot be undone.', 'nk-outbound-tracker' ) . '">';
 	wp_nonce_field( 'nkot_purge' );
 	echo '<p><button class="button button-link-delete" name="nkot_purge" value="1">' . esc_html__( 'Delete all tracking data', 'nk-outbound-tracker' ) . '</button></p></form>';
+	echo '<form method="post">';
+	wp_nonce_field( 'nkot_test_mail' );
+	echo '<p><button class="button" name="nkot_test_mail" value="1">' . esc_html__( 'Send a test report now (last 7 days)', 'nk-outbound-tracker' ) . '</button> <span class="description">' . esc_html__( 'Uses the saved email addresses.', 'nk-outbound-tracker' ) . '</span></p></form>';
 }
 
 /* ---------- CSV export ---------- */
@@ -705,7 +584,7 @@ add_action(
 		nocache_headers();
 		header( 'Content-Type: text/csv; charset=utf-8' );
 		header( 'Content-Disposition: attachment; filename="outbound-clicks-' . $from . '-to-' . $to . '.csv"' );
-		$head = array( 'clicked_at', 'page_path', 'page_title', 'page_group', 'link_text', 'link_kind', 'dest_url', 'utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'channel', 'entry_ref', 'device', 'browser', 'os', 'visitor' );
+		$head = array( 'clicked_at', 'page_path', 'page_title', 'page_group', 'link_text', 'link_kind', 'dest_url', 'utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'channel', 'entry_ref', 'device', 'browser', 'os', 'visitor', 'landing_path', 'session_pages', 'secs_to_click', 'lang', 'dest_path' );
 		// phpcs:disable WordPress.Security.EscapeOutput.OutputNotEscaped -- CSV file download, every cell is quoted by nkot_csv_cell().
 		echo "\xEF\xBB\xBF" . implode( ',', array_map( 'nkot_csv_cell', $head ) ) . "\r\n";
 		foreach ( nkot_export_rows( $from, $to ) as $r ) {

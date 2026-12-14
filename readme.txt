@@ -4,11 +4,11 @@ Tags: utm, outbound links, click tracking, analytics, seo
 Requires at least: 6.3
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.1.1
+Stable tag: 1.2.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Prove how many visitors your website sends to another site or app. UTM tags, click tracking, CTR and a client-ready report.
+Prove how many visitors your website sends to another site or app. UTM tags, SEO landing page reports, private client link, email reports.
 
 == Description ==
 
@@ -20,6 +20,11 @@ NK Outbound Tracker records every click from your website to the destinations yo
 * CTA button detection with CSS selectors or the `data-nkot-cta` attribute
 * Page views per page, so you get a real click-through rate (CTR)
 * Channel detection: organic search, social, direct, referral, paid, email
+* Visits (sessions), landing page attribution and visit-to-click conversion rate
+* SEO impact tab: which search landing pages send people to your app, search engine split, traffic source performance
+* Plain-language key findings written for you and your client
+* Private read-only report link for clients (secret URL, no login, not indexed)
+* Weekly or monthly email report with the key numbers
 * Dashboard with KPI cards and previous-period comparison, a daily chart, top pages, page groups, buttons, destinations, UTM campaigns, devices, browsers, hours and weekdays
 * Searchable click log and CSV export
 * Printable client report you can save as PDF
@@ -53,7 +58,16 @@ Yes. The tracking script sends data to a REST endpoint that is not cached. Link 
 No, not by default. You can change this in Settings.
 
 = Does it send data to another company or server? =
-No. This plugin does not contact any external service. Clicks and views are saved in two tables in your WordPress database.
+No. This plugin does not contact any external service. Clicks and views are saved in two tables in your WordPress database. Email reports are sent by your own site's mail system, only to the addresses you enter.
+
+= Can it show the search keywords people used? =
+No. Search engines no longer share keywords with websites. The plugin shows which pages people landed on and which search engine sent them. Use Google Search Console for keywords.
+
+= How does the private report link work? =
+Turn it on in Settings. You get a long secret link. Anyone with the link can see the live report for 7, 30 or 90 days. Make a new link at any time and the old one stops working.
+
+= What is a visit? =
+One browser tab session: it starts on the first page a person opens and ends when the tab is closed.
 
 = Do I need a cookie banner? =
 The plugin sets one first-party cookie named `nkot_v` with a random visitor ID. Depending on your country you may need consent. Turn on "Wait for visitor consent" and let your banner trigger `document.dispatchEvent(new Event("nkot:consent"))`.
@@ -72,6 +86,13 @@ Use "Delete all tracking data" in Settings. You can also tick "Delete data when 
 
 == Changelog ==
 
+= 1.2.0 =
+* New: visits, landing page attribution, visit conversion rate, time to click and pages before click.
+* New: SEO impact tab with search landing pages, search engines and source performance.
+* New: key findings in plain language, on the dashboard, the report and the email.
+* New: private client report link and weekly or monthly email reports.
+* New: client name, report title and prepared-by fields; browser language and app page reports.
+
 = 1.1.1 =
 * Tracking endpoints reject requests from other websites and odd page paths.
 * Rate limits are now per visitor, so busy sites behind a proxy or CDN are not cut off.
@@ -87,6 +108,9 @@ Use "Delete all tracking data" in Settings. You can also tick "Delete data when 
 
 == Upgrade Notice ==
 
+= 1.2.0 =
+Adds visit and landing page analytics, private client report and email reports. Database tables update automatically.
+
 = 1.1.1 =
 Security hardening of the tracking endpoints.
 
@@ -95,4 +119,4 @@ Security and privacy hardening. Safe to update, settings are kept.
 
 == Privacy ==
 
-This plugin stores, in your own database: the page visited, the button or link clicked, the destination URL and its UTM tags, the traffic channel and referrer host, device type, browser, operating system, a random visitor ID (cookie `nkot_v`, one year) and a daily changing hash of IP address and user agent. It does not store IP addresses and does not send data to third parties. The plugin adds suggested text to the privacy policy guide under Settings > Privacy.
+This plugin stores, in your own database: the page visited, the button or link clicked, the destination URL and its UTM tags, the traffic channel and referrer host, device type, browser, operating system, a random visitor ID (cookie `nkot_v`, one year), a random visit ID kept in the browser tab session, the page where the visit started, time and pages before the click, browser language and a daily changing hash of IP address and user agent. It does not store IP addresses and does not send data to third parties. The plugin adds suggested text to the privacy policy guide under Settings > Privacy.

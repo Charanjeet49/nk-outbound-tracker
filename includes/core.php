@@ -30,6 +30,13 @@ function nkot_defaults() {
 		'track_views'         => 1,
 		'retention_days'      => 365,
 		'delete_on_uninstall' => 0,
+		'report_title'        => '',
+		'report_client'       => '',
+		'report_by'           => '',
+		'public_report'       => 0,
+		'report_token'        => '',
+		'email_to'            => '',
+		'email_freq'          => 'off',
 	);
 }
 
@@ -118,6 +125,7 @@ function nkot_activate() {
  */
 function nkot_deactivate() {
 	wp_clear_scheduled_hook( 'nkot_daily' );
+	wp_clear_scheduled_hook( 'nkot_report_tick' );
 }
 
 /**
@@ -155,8 +163,16 @@ function nkot_install_tables() {
 		os varchar(20) NOT NULL DEFAULT '',
 		entry_ref varchar(120) NOT NULL DEFAULT '',
 		channel varchar(20) NOT NULL DEFAULT '',
+		sid varchar(16) NOT NULL DEFAULT '',
+		landing_path varchar(300) NOT NULL DEFAULT '',
+		session_pages smallint(5) unsigned NOT NULL DEFAULT 0,
+		secs_to_click int(10) unsigned NOT NULL DEFAULT 0,
+		lang varchar(10) NOT NULL DEFAULT '',
+		dest_path varchar(190) NOT NULL DEFAULT '',
 		PRIMARY KEY  (id),
 		KEY day (day),
+		KEY sid (sid),
+		KEY landing (landing_path(100)),
 		KEY page_path (page_path(100)),
 		KEY visitor (visitor),
 		KEY channel (channel)
@@ -171,6 +187,7 @@ function nkot_install_tables() {
 		channel varchar(20) NOT NULL DEFAULT '',
 		device varchar(12) NOT NULL DEFAULT '',
 		views int(10) unsigned NOT NULL DEFAULT 0,
+		sessions int(10) unsigned NOT NULL DEFAULT 0,
 		PRIMARY KEY  (day,page_path,channel,device)
 	) {$cc};"
 	);
@@ -301,6 +318,34 @@ function nkot_channel( $ref ) {
 		return 'direct';
 	}
 	return 'referral';
+}
+
+/**
+ * Search engine name from an entry referrer ("google.com", "utm:bing").
+ *
+ * @param string $ref Referrer host or "utm:source".
+ * @return string
+ */
+function nkot_engine( $ref ) {
+	$ref = strtolower( (string) $ref );
+	$map = array(
+		'google'     => 'Google',
+		'bing'       => 'Bing',
+		'duckduckgo' => 'DuckDuckGo',
+		'yahoo'      => 'Yahoo',
+		'baidu'      => 'Baidu',
+		'yandex'     => 'Yandex',
+		'ecosia'     => 'Ecosia',
+		'brave'      => 'Brave',
+		'startpage'  => 'Startpage',
+		'qwant'      => 'Qwant',
+	);
+	foreach ( $map as $k => $v ) {
+		if ( false !== strpos( $ref, $k ) ) {
+			return $v;
+		}
+	}
+	return 'Other';
 }
 
 /**
