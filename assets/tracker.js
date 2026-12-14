@@ -1,9 +1,17 @@
-/*! NK Outbound Tracker 1.0.0 | GPL-2.0-or-later */
+/*! NK Outbound Tracker 1.1.0 | GPL-2.0-or-later */
 (function () {
 	'use strict';
 	var C = window.NKOT;
 	if (!C) { return; }
 	if (C.dnt && (navigator.doNotTrack === '1' || window.doNotTrack === '1')) { return; }
+	if (C.consent && !window.NKOT_CONSENT) {
+		// Wait until the cookie banner grants consent: document.dispatchEvent(new Event('nkot:consent'))
+		document.addEventListener('nkot:consent', function () { window.NKOT_CONSENT = true; boot(); }, { once: true });
+		return;
+	}
+	boot();
+
+	function boot() {
 
 	function cookie(n) { var m = document.cookie.match(new RegExp('(?:^|; )' + n + '=([^;]*)')); return m ? decodeURIComponent(m[1]) : ''; }
 	function setCookie(n, v, days) { document.cookie = n + '=' + encodeURIComponent(v) + ';max-age=' + days * 86400 + ';path=/;SameSite=Lax' + (location.protocol === 'https:' ? ';Secure' : ''); }
@@ -107,4 +115,5 @@
 		}
 	}
 	if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', init); } else { init(); }
+	}
 })();
