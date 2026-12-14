@@ -1,4 +1,4 @@
-/*! NK Outbound Tracker 1.1.0 | GPL-2.0-or-later */
+/*! NK Outbound Tracker 1.1.1 | GPL-2.0-or-later */
 (function () {
 	'use strict';
 	var C = window.NKOT;

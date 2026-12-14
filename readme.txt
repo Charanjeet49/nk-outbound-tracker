@@ -4,7 +4,7 @@ Tags: utm, outbound links, click tracking, analytics, seo
 Requires at least: 6.3
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.1.0
+Stable tag: 1.1.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -72,6 +72,10 @@ Use "Delete all tracking data" in Settings. You can also tick "Delete data when 
 
 == Changelog ==
 
+= 1.1.1 =
+* Tracking endpoints reject requests from other websites and odd page paths.
+* Rate limits are now per visitor, so busy sites behind a proxy or CDN are not cut off.
+
 = 1.1.0 =
 * Hardened for the WordPress.org directory: escaped output, prepared queries, sanitized input, translation ready.
 * New "wait for visitor consent" setting and privacy policy text for the WordPress privacy tool.
@@ -82,6 +86,9 @@ Use "Delete all tracking data" in Settings. You can also tick "Delete data when 
 * First release.
 
 == Upgrade Notice ==
+
+= 1.1.1 =
+Security hardening of the tracking endpoints.
 
 = 1.1.0 =
 Security and privacy hardening. Safe to update, settings are kept.

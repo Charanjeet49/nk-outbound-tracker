@@ -3,7 +3,7 @@
  * Plugin Name:       NK Outbound Tracker
  * Plugin URI:        https://github.com/Charanjeet49/nk-outbound-tracker
  * Description:       Prove how many visitors your website sends to another site or app. Adds UTM tags to outbound links, records clicks and page views, and shows a dashboard with CTR, channels, pages, buttons and devices, plus a printable client report.
- * Version:           1.1.0
+ * Version:           1.1.1
  * Requires at least: 6.3
  * Requires PHP:      7.4
  * Author:            Charanjeet Singh
@@ -19,7 +19,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'NKOT_VERSION', '1.1.0' );
+define( 'NKOT_VERSION', '1.1.1' );
 define( 'NKOT_FILE', __FILE__ );
 define( 'NKOT_DIR', plugin_dir_path( __FILE__ ) );
 define( 'NKOT_URL', plugin_dir_url( __FILE__ ) );

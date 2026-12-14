@@ -164,6 +164,22 @@ function nkot_ok() {
 }
 
 /**
+ * Reject browser requests that come from another website.
+ * Requests without an Origin header (older browsers, tools) are accepted.
+ *
+ * @return bool
+ */
+function nkot_same_origin() {
+	$origin = nkot_server( 'HTTP_ORIGIN' );
+	if ( '' === $origin ) {
+		return true;
+	}
+	$a = strtolower( (string) wp_parse_url( $origin, PHP_URL_HOST ) );
+	$b = strtolower( (string) wp_parse_url( home_url(), PHP_URL_HOST ) );
+	return preg_replace( '/^www\./', '', $a ) === preg_replace( '/^www\./', '', $b );
+}
+
+/**
  * Fields shared by click and view requests, or null when the request must be ignored.
  *
  * @param array $d Payload.
@@ -177,8 +193,11 @@ function nkot_common( $d ) {
 	if ( nkot_opt( 'respect_dnt' ) && '1' === nkot_server( 'HTTP_DNT' ) ) {
 		return null;
 	}
+	if ( ! nkot_same_origin() ) {
+		return null;
+	}
 	$path = nkot_str( $d, 'path', 300 );
-	if ( '' === $path || '/' !== $path[0] ) {
+	if ( '' === $path || ! preg_match( '#^/[A-Za-z0-9/_\-.%~+]*$#', $path ) ) {
 		return null;
 	}
 	$type = nkot_str( $d, 'type', 16 );
@@ -233,7 +252,7 @@ function nkot_rest_click( $req ) {
 		return nkot_ok();
 	}
 	$hash = nkot_ip_hash();
-	if ( ! nkot_throttle( 'c|' . $hash, 120 ) ) {
+	if ( ! nkot_throttle( 'c|' . $hash . '|' . $c['visitor'], 60 ) || ! nkot_throttle( 'ci|' . $hash, 1500 ) ) {
 		return nkot_ok();
 	}
 	$q = array();
@@ -286,7 +305,8 @@ function nkot_rest_view( $req ) {
 	if ( ! $c ) {
 		return nkot_ok();
 	}
-	if ( ! nkot_throttle( 'v|' . nkot_ip_hash(), 600 ) ) {
+	$hash = nkot_ip_hash();
+	if ( ! nkot_throttle( 'v|' . $hash . '|' . $c['visitor'], 300 ) || ! nkot_throttle( 'vi|' . $hash, 6000 ) ) {
 		return nkot_ok();
 	}
 	nkot_count_view( mb_substr( $c['path'], 0, 190 ), $c['title'], $c['group'], $c['channel'], $c['device'] );
