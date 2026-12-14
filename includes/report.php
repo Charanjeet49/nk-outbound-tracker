@@ -60,6 +60,7 @@ add_action(
 		header( 'Referrer-Policy: no-referrer' );
 		header( 'X-LiteSpeed-Cache-Control: no-cache' );
 		if ( ! defined( 'DONOTCACHEPAGE' ) ) {
+			// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedConstantFound -- standard constant that page cache plugins look for.
 			define( 'DONOTCACHEPAGE', true );
 		}
 		if ( ! nkot_opt( 'public_report' ) || '' === $token || ! hash_equals( $token, $given ) ) {

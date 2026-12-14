@@ -245,7 +245,7 @@ function nkot_insights( $rg ) {
 		}
 	} else {
 		/* translators: 1: number of clicks, 2: destination */
-		$o[] = sprintf( __( '%1$d clicks to %2$s were recorded in this period, with no data in the period before.', 'nk-outbound-tracker' ), $t['clicks'], $d );
+		$o[] = sprintf( _n( '%1$d click to %2$s was recorded in this period, with no data in the period before.', '%1$d clicks to %2$s were recorded in this period, with no data in the period before.', $t['clicks'], 'nk-outbound-tracker' ), $t['clicks'], $d );
 	}
 	$share = (int) round( $t['organic'] / $t['clicks'] * 100 );
 	$eng   = nkot_q_engines( $rg['from'], $rg['to'] );
@@ -254,15 +254,15 @@ function nkot_insights( $rg ) {
 		$line = sprintf( __( '%1$d%% of clicks (%2$d) came from visitors who found the website through a search engine.', 'nk-outbound-tracker' ), $share, $t['organic'] );
 		if ( $eng ) {
 			/* translators: 1: search engine name, 2: number of clicks */
-			$line .= ' ' . sprintf( __( '%1$s sends the most (%2$d clicks).', 'nk-outbound-tracker' ), $eng[0]['k'], $eng[0]['clicks'] );
+			$line .= ' ' . sprintf( _n( '%1$s sends the most (%2$d click).', '%1$s sends the most (%2$d clicks).', $eng[0]['clicks'], 'nk-outbound-tracker' ), $eng[0]['k'], $eng[0]['clicks'] );
 		}
 		$o[] = $line;
 	}
 	$land = nkot_q_landing( $rg['from'], $rg['to'], true, 5 );
 	foreach ( $land as $l ) {
 		if ( $l['conv'] > 0 && $l['ent'] > 0 ) {
-			/* translators: 1: page title, 2: visits, 3: visits that clicked, 4: percent */
-			$o[] = sprintf( __( 'Best search landing page: "%1$s". %2$d visits started there from search, %3$d went on to click (%4$s%%).', 'nk-outbound-tracker' ), $l['k'], $l['ent'], $l['conv'], number_format_i18n( $l['rate'], 1 ) );
+			/* translators: 1: page title, 2: visits from search, 3: visits that clicked, 4: percent */
+			$o[] = sprintf( __( 'Best search landing page: "%1$s". %3$d of %2$d visits from search clicked through (%4$s%%).', 'nk-outbound-tracker' ), $l['k'], $l['ent'], $l['conv'], number_format_i18n( $l['rate'], 1 ) );
 			break;
 		}
 	}
@@ -289,7 +289,7 @@ function nkot_insights( $rg ) {
 	$btn = nkot_q_buttons( $rg['from'], $rg['to'] );
 	if ( $btn && '' !== $btn[0]['k'] ) {
 		/* translators: 1: button text, 2: clicks */
-		$o[] = sprintf( __( 'Top button: "%1$s" with %2$d clicks.', 'nk-outbound-tracker' ), $btn[0]['k'], $btn[0]['clicks'] );
+		$o[] = sprintf( _n( 'Top button: "%1$s" with %2$d click.', 'Top button: "%1$s" with %2$d clicks.', $btn[0]['clicks'], 'nk-outbound-tracker' ), $btn[0]['k'], $btn[0]['clicks'] );
 	}
 	return $o;
 }
